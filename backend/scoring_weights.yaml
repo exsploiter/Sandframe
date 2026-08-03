@@ -1,0 +1,26 @@
+# Sandframe Verdict Scoring Weights
+# Adjust these to tune the verdict score calculation (0–100)
+# See sandframe/reporting/scorer.py for the scoring algorithm
+
+# YARA
+yara_hit: 15          # Points per YARA rule match
+yara_max: 40          # Maximum YARA contribution
+
+# Packing / Entropy
+packed_flag: 10       # Points if entropy > 7.2
+
+# ATT&CK Techniques
+attck_technique_high: 12    # Points per high-confidence technique
+attck_technique_medium: 7   # Points per medium-confidence technique
+attck_technique_low: 3      # Points per low-confidence technique
+attck_max: 50               # Maximum ATT&CK contribution
+
+# Network IOCs
+network_ioc_domain: 5   # Points per suspicious domain
+network_ioc_ip: 5        # Points per suspicious IP
+network_max: 30          # Maximum network contribution
+
+# Suricata Alerts
+suricata_alert_high: 10    # Points per severity 1 alert
+suricata_alert_medium: 5   # Points per severity 2+ alert
+suricata_max: 25           # Maximum Suricata contribution

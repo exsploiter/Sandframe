@@ -1,0 +1,27 @@
+# T1070.004 — Indicator Removal: File Deletion
+# Detects self-deletion and evidence removal behaviors
+
+rules:
+  - technique_id: "T1070.004"
+    technique_name: "Indicator Removal on Host: File Deletion"
+    description: "Process deleted its own executable — self-deletion anti-forensics behavior"
+    confidence: "high"
+    conditions:
+      - field: "event_type"
+        operator: "equals"
+        value: "file_delete"
+      - field: "detail.target_path"
+        operator: "regex"
+        value: "\\.(exe|dll|bat|ps1|sh|py)$"
+
+  - technique_id: "T1070.004"
+    technique_name: "Indicator Removal on Host: File Deletion"
+    description: "Batch/script used for self-deletion pattern (del /f or rm -f on the executable)"
+    confidence: "medium"
+    conditions:
+      - field: "event_type"
+        operator: "equals"
+        value: "process_create"
+      - field: "process.command_line"
+        operator: "regex"
+        value: "(del\\s+/[fq]|rm\\s+-[rf]|Remove-Item.*-Force)"

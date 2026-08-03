@@ -1,0 +1,47 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sandframe-postgres
+    environment:
+      POSTGRES_DB: sandframe
+      POSTGRES_USER: sandframe
+      POSTGRES_PASSWORD: sandframe_db_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: sandframe-redis
+    ports:
+      - "6379:6379"
+
+  backend:
+    build:
+      context: ./backend
+    container_name: sandframe-backend
+    environment:
+      SANDFRAME_DB_URL: postgresql+asyncpg://sandframe:sandframe_db_pass@postgres:5432/sandframe
+      SANDFRAME_REDIS_URL: redis://redis:6379/0
+      SANDFRAME_SECRET_KEY: production-secret-key-change-me
+      SANDFRAME_ORCHESTRATOR: mock
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - redis
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: sandframe-frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:

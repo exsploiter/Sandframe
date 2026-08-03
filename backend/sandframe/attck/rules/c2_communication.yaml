@@ -1,0 +1,39 @@
+# T1071 — Application Layer Protocol (C2 Communication)
+# Detects outbound connections to unexpected ports or patterns indicative of C2
+
+rules:
+  - technique_id: "T1071"
+    technique_name: "Application Layer Protocol"
+    description: "Outbound network connection to non-standard HTTP/HTTPS port — potential C2 channel"
+    confidence: "low"
+    conditions:
+      - field: "event_type"
+        operator: "equals"
+        value: "network_connect"
+      - field: "detail.remote_port"
+        operator: "regex"
+        value: "^(?!80$|443$|53$|25$|21$|22$|110$|143$|993$|995$|8080$|8443$)\\d+$"
+
+  - technique_id: "T1071"
+    technique_name: "Application Layer Protocol"
+    description: "DNS query or connection from non-browser/non-system process — potential DNS-based C2"
+    confidence: "medium"
+    conditions:
+      - field: "event_type"
+        operator: "equals"
+        value: "network_connect"
+      - field: "detail.remote_port"
+        operator: "equals"
+        value: "53"
+
+  - technique_id: "T1071"
+    technique_name: "Application Layer Protocol"
+    description: "HTTP connection with raw IP address (no DNS resolution) — suspicious direct-IP callback"
+    confidence: "medium"
+    conditions:
+      - field: "event_type"
+        operator: "equals"
+        value: "network_connect"
+      - field: "detail.remote_ip"
+        operator: "regex"
+        value: "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$"
