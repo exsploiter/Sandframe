@@ -1,4 +1,4 @@
-# 🛡️ Sandframe — Self-Hosted Automated Malware Sandbox
+# Sandframe — Self-Hosted Automated Malware Sandbox
 
 [![Python Version](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
@@ -25,21 +25,21 @@
 ## 🏗️ Architecture & Technical Specs
 
 ```
-┌──────────────┐     ┌───────────────┐     ┌────────────────────┐
-│  Web Dashboard│────▶│   REST API     │────▶│   Job Queue (Redis) │
-│  (React + TS) │◀────│   (FastAPI)    │◀────│   + Worker Pool     │
-└──────────────┘     └───────┬───────┘     └──────────┬──────────┘
+┌──────────────┐      ┌───────────────┐      ┌────────────────────┐
+│ Web Dashboard│────▶│   REST API     │────▶│  Job Queue (Redis) │
+│ (React + TS) │◀────│   (FastAPI)    │◀────│  + Worker Pool     │
+└──────────────┘      └───────┬───────┘      └──────────┬──────────┘
                               │                         │
                        ┌──────▼──────┐          ┌───────▼────────┐
-                       │  PostgreSQL  │          │  Orchestrator   │
-                       │  (metadata,  │          │  (VM lifecycle) │
-                       │   reports)   │          └───────┬────────┘
-                       └─────────────┘                    │
-                                              ┌─────────────┴─────────────┐
-                                              │                           │
+                       │  PostgreSQL │          │  Orchestrator  │
+                       │  (metadata, │          │  (VM lifecycle │
+                       │   reports)  │          └───────┬────────┘
+                       └─────────────┘                  │
+                                          ┌─────────────┴─────────────┐
+                                          │                           │
                                     ┌─────────▼─────────┐      ┌──────────▼─────────┐
-                                    │  Windows Guest VM   │      │   Linux Guest VM    │
-                                    │  (Sysmon + ETW)     │      │   (eBPF/auditd)     │
+                                    │  Windows Guest VM │      │   Linux Guest VM   │
+                                    │  (Sysmon + ETW)   │      │   (eBPF/auditd)    │
                                     └─────────┬─────────┘      └──────────┬─────────┘
                                               │                           │
                                     ┌─────────▼───────────────────────────▼─────────┐
@@ -48,13 +48,13 @@
                                     └───────────────────────┬─────────────────────────┘
                                                              │
                                                    ┌─────────▼─────────┐
-                                                   │  Normalization &   │
-                                                   │  ATT&CK Mapping    │
+                                                   │  Normalization &  │
+                                                   │  ATT&CK Mapping   │
                                                    └─────────┬─────────┘
                                                              │
                                                    ┌─────────▼─────────┐
-                                                   │  Report Generator  │
-                                                   │  (JSON + HTML/PDF) │
+                                                   │  Report Generator │
+                                                   │  (JSON + HTML/PDF)│
                                                    └────────────────────┘
 ```
 
