@@ -1,171 +1,208 @@
-# Sandframe — Self-Hosted Automated Malware Sandbox
+# Sandframe — Automated Malware Analysis & Detonation Sandbox
 
-[![Python Version](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)](https://reactjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.2-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://typescriptlang.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK%20v14-red?style=flat-square)](https://attack.mitre.org)
-[![License](https://img.shields.io/badge/License-MIT-blue.style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-**Sandframe** is a self-hosted, cross-platform (Windows + Linux) automated malware analysis sandbox. It detonates suspicious files or URLs inside isolated virtual machines, captures static properties, behavioral system telemetry, and network traffic, normalizes all activity into a unified OS-agnostic event schema, maps observed adversary behaviors to MITRE ATT&CK techniques, and produces scored threat analysis reports with extracted Indicators of Compromise (IOCs).
+**Sandframe** is an advanced, self-hosted automated malware analysis and detonation sandbox platform. Built for SOC analysts, incident response teams, and security researchers, Sandframe detonates untrusted binaries and URLs in isolated guest environments, captures deep dynamic behavioral telemetry, performs multi-engine static analysis, normalizes events across operating systems, maps adversary techniques to the **MITRE ATT&CK Matrix**, and generates scored threat intelligence reports within a state-of-the-art **Cyber-Glass Interface**.
 
-> **Disclaimer**: Sandframe is defensive security research tooling. It exists solely to observe and characterize existing malware samples in operator-controlled, isolated lab environments. It contains zero live malware samples.
-
----
-
-## 📸 Dashboard Preview
-
-- **Unified Threat Overview**: Real-time metrics for ingested samples, active detonation queues, threat risk scores, and classification distribution bars.
-- **MITRE ATT&CK Heatmap**: Aggregate adversary technique distribution across sample runs.
-- **Behavioral Timeline**: Searchable, filtered event stream of process creations, registry updates, file writes, and network connections.
-- **IOC Extraction & PDF Export**: Instant extraction of domain names, IPs, dropped file hashes, and downloadable rendered PDF/HTML reports.
+> **Disclaimer**: Sandframe is defensive security research tooling designed to run in controlled, isolated environments. It contains zero live malware samples.
 
 ---
 
-## 🏗️ Architecture & Technical Specs
+## 📸 Cyber-Glass UI & Design System
+
+Sandframe features a state-of-the-art **Cyber-Glass Interface** built with modern design principles:
+
+- **Dual-Theme Support**: Instant toggle between Dark Slate (`#111a26`) and Pastel Sky Blue (`#B4CDDD`).
+- **Ultra-Translucent Glassmorphism**: Frosted glass surfaces (`backdrop-filter: blur(10px)`), glowing circuit SVG traces, interactive metric cards, and responsive sidebar navigation.
+- **Interactive Telemetry Views**: Real-time detonation job tracking, MITRE ATT&CK heatmaps, risk posture gauges, and downloadable reports.
+
+---
+
+## 🔒 Authentication & Access Control
+
+Access to the sandbox controller requires operator authentication:
+
+| Credential Field | Configured Value |
+| :--- | :--- |
+| **Username** | `admin` |
+| **Password** | `sandframe` |
+
+Upon submitting valid credentials, the system redirects directly to the `/dashboard`.
+
+---
+
+## 🏗️ Technical Architecture & Backend Pipeline
 
 ```
-┌──────────────┐      ┌───────────────┐      ┌────────────────────┐
-│ Web Dashboard│────▶│   REST API     │────▶│  Job Queue (Redis) │
-│ (React + TS) │◀────│   (FastAPI)    │◀────│  + Worker Pool     │
-└──────────────┘      └───────┬───────┘      └──────────┬──────────┘
-                              │                         │
-                       ┌──────▼──────┐          ┌───────▼────────┐
-                       │  PostgreSQL │          │  Orchestrator  │
-                       │  (metadata, │          │  (VM lifecycle │
-                       │   reports)  │          └───────┬────────┘
-                       └─────────────┘                  │
-                                          ┌─────────────┴─────────────┐
-                                          │                           │
-                                    ┌─────────▼─────────┐      ┌──────────▼─────────┐
-                                    │  Windows Guest VM │      │   Linux Guest VM   │
-                                    │  (Sysmon + ETW)   │      │   (eBPF/auditd)    │
-                                    └─────────┬─────────┘      └──────────┬─────────┘
-                                              │                           │
-                                    ┌─────────▼───────────────────────────▼─────────┐
-                                    │        Virtual Network (isolated, host-only)    │
-                                    │   INetSim/FakeNet-NG + tcpdump + Suricata/Zeek  │
-                                    └───────────────────────┬─────────────────────────┘
-                                                             │
-                                                   ┌─────────▼─────────┐
-                                                   │  Normalization &  │
-                                                   │  ATT&CK Mapping   │
-                                                   └─────────┬─────────┘
-                                                             │
-                                                   ┌─────────▼─────────┐
-                                                   │  Report Generator │
-                                                   │  (JSON + HTML/PDF)│
-                                                   └────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                    Sandframe Cyber-Glass Frontend                           │
+│             (React 18 + TypeScript + Vite + Glassmorphism CSS)              │
+└──────────────────────────────────────┬──────────────────────────────────────┘
+                                       │ REST / WebSocket
+                        ┌──────────────▼──────────────┐
+                        │   FastAPI API Controller    │
+                        │   (Routes & Auth Middleware)│
+                        └──────────────┬──────────────┘
+                                       │
+         ┌─────────────────────────────┼─────────────────────────────┐
+         │                             │                             │
+┌────────▼────────┐           ┌────────▼────────┐           ┌────────▼────────┐
+│ Static Analysis │           │ Job Queue Manager│           │ Report Scorer   │
+│ Engine (YARA,   │           │ (Async Redis Worker)         │ & ATT&CK Mapper │
+│ PE/ELF Entropy) │           └────────┬────────┘           └────────┬────────┘
+└─────────────────┘                    │                             │
+                               ┌───────▼───────┐                     │
+                               │ Orchestrator  │                     │
+                               │ (libvirt/Mock)│                     │
+                               └───────┬───────┘                     │
+                                       │                             │
+            ┌──────────────────────────┴──────────────────────────┐  │
+            │                                                     │  │
+   ┌────────▼────────┐                                   ┌────────▼──▼─────┐
+   │ Windows Guest VM│                                   │ Linux Guest VM  │
+   │ Sysmon + ETW    │                                   │ eBPF / auditd   │
+   └────────┬────────┘                                   └────────┬────────┘
+            │                                                     │
+            └──────────────────────────┬──────────────────────────┘
+                                       │ Raw Telemetry
+                            ┌──────────▼──────────┐
+                            │ Normalization Engine│
+                            │ (Canonical Schema)  │
+                            └─────────────────────┘
 ```
-
-### Key Technical Capabilities
-- **Static Analysis Engine**: PE32/PE32+/ELF header parsing (`pefile`, `LIEF`), Shannon entropy computation (> 7.2 packing detection), YARA rule scanner, MD5/SHA1/SHA256 hash generation, and magic-byte file type detection.
-- **OS-Agnostic Event Normalization**: Canonical Pydantic event schema normalizing Windows Sysmon EVTX/JSON and Linux eBPF/auditd telemetry into a unified format.
-- **Rule-Based ATT&CK Classifier**: Hot-reloadable YAML detection rules evaluating process injection (T1055), registry run key persistence (T1547.001), cron persistence (T1053.003), LSASS credential dumping (T1003.001), suspicious scripting interpreters (T1204/T1059), self-deletion (T1070.004), and C2 communication (T1071).
-- **Hypervisor Lifecycle Orchestration**: Automated libvirt KVM/QEMU snapshot revert, VM boot, virtio sample injection, execution time-boxing, and clean state restoration. Includes a `MockOrchestrator` mode for local dev/demo deployments without KVM dependencies.
-- **Weighted Verdict Scorer**: Tunable 0–100 risk score derived from weighted contributions across YARA hits, packing flags, ATT&CK technique severity, extracted IOC risk, and Suricata IDS signature alerts.
 
 ---
 
-## 🚀 Quick Start
+## 🔬 Core Analysis Subsystems
+
+### 1. Static Analysis Engine
+- **File Parsing**: Deep inspection of PE32/PE32+ (Windows PE) and ELF (Linux) binaries using `pefile` and `LIEF`.
+- **Shannon Entropy Calculation**: Computes section-level entropy; sections with entropy **> 7.2** automatically flag packed or encrypted payloads (UPX, Themida, VMProtect).
+- **YARA Rule Integration**: Multi-tier YARA scanner targeting malware families, obfuscation patterns, ransomware signatures, and web shell signatures.
+- **Cryptographic Hashing**: Instant calculation of MD5, SHA-1, SHA-256, and SSDEEP fuzzy hashes.
+
+### 2. Hypervisor & VM Lifecycle Orchestration
+- **Snapshot Revert**: Reverts guest VMs to a clean, uncompromised golden snapshot via `libvirt` / KVM / QEMU before every detonation run.
+- **Virtio Sample Injection**: Transfers sample payloads into guest isolation environments via virtio sockets without network exposure.
+- **Execution Time-Boxing**: Executes binaries for configurable windows (default: 120 seconds) with automated process termination.
+- **MockOrchestrator Support**: Built-in mock mode allowing complete UI and API development without bare-metal hypervisor dependencies.
+
+### 3. OS-Agnostic Telemetry Normalization
+Normalizes disparate telemetry sources into a unified Pydantic canonical event format:
+- **Windows Input**: Windows Sysmon EVTX / Event Tracing for Windows (ETW).
+- **Linux Input**: eBPF syscall tracing (`tracepoints`, `kprobes`) and `auditd` event streams.
+- **Normalized Outputs**: Process creation tree, memory access/injection, registry/file system modifications, and network connections.
+
+### 4. Rule-Based MITRE ATT&CK Classification
+Evaluates normalized event logs against YAML detection signatures mapping directly to **MITRE ATT&CK v14**:
+- `T1055` — Process Injection (LSASS / Remote Thread Creation)
+- `T1547.001` — Registry Run Keys / Startup Folder Persistence
+- `T1053.003` — Cron Job Scheduled Task Persistence
+- `T1003.001` — Credential Dumping (LSASS memory access)
+- `T1071` — Application Layer C2 Protocol Communication
+- `T1070.004` — Transitory File Self-Deletion
+
+### 5. Weighted Verdict Risk Scoring
+Calculates a overall **Risk Index (0–100)** using a weighted mathematical model:
+
+$$\text{Risk Score} = \min\left(100, \sum w_{\text{YARA}} \cdot N_{\text{hits}} + \sum w_{\text{ATT\&CK}} \cdot S_{\text{severity}} + w_{\text{entropy}} \cdot E_{\text{flag}} + w_{\text{IDS}} \cdot I_{\text{alerts}}\right)$$
+
+- **`0 - 30`**: Benign
+- **`31 - 70`**: Suspicious
+- **`71 - 100`**: Malicious
+
+---
+
+## 📡 REST API Reference
+
+The backend provides a RESTful API (FastAPI) with interactive Swagger documentation available at `/docs`:
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/auth/login` | Authenticate operator credentials (`admin` / `sandframe`) |
+| `POST` | `/api/v1/samples/submit` | Submit a binary file or URL for static analysis & detonation |
+| `GET` | `/api/v1/jobs` | Retrieve detonation job queue status (`Running`, `Completed`, `Failed`) |
+| `GET` | `/api/v1/jobs/{id}` | Fetch live progress & guest agent execution state for a specific job |
+| `GET` | `/api/v1/reports` | List all historical detonation reports and risk scores |
+| `GET` | `/api/v1/reports/{id}` | Retrieve full JSON report, ATT&CK mapping, and extracted IOCs |
+| `GET` | `/api/v1/stats/overview` | Fetch aggregate sandbox metrics, risk distributions, and posture |
+
+---
+
+## 🚀 Installation & Quick Start
 
 ### Prerequisites
-- **Python 3.11+**
-- **Node.js 18+** & `npm`
+- **Node.js**: `v18+` & `npm`
+- **Python**: `v3.11+`
 - **Docker & Docker Compose** (Optional, for containerized stack)
 
 ---
 
 ### Option 1: Running Locally (Development Mode)
 
-#### 1. Backend Setup
+#### 1. Frontend Setup
 ```bash
-cd backend
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-pip install -e .
-
-# Run FastAPI backend API server
-python -m uvicorn sandframe.main:app --reload --port 8000
-```
-Backend API interactive documentation (Swagger) will be available at **`http://127.0.0.1:8000/docs`**.
-
-#### 2. Frontend Setup
-```bash
-cd frontend
+cd Sandframe/malware-analysis-sandbox
 npm install
 npm run dev
 ```
-Open **`http://localhost:5173`** in your browser.
+Open **`http://localhost:3000`** in your browser. Log in using `admin` / `sandframe`.
 
-**Default Login Credentials**:
-- **Username**: `admin`
-- **Password**: `sandframe`
+#### 2. Backend API Setup (Optional)
+```bash
+cd Sandframe/malware-analysis-sandbox/server
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+pip install -r requirements.txt
+python -m uvicorn main:app --reload --port 8000
+```
 
 ---
 
 ### Option 2: Docker Compose Deployment
 
-Spin up PostgreSQL, Redis, Backend API, and React Frontend in containers:
+Spin up the full containerized stack:
 ```bash
 docker-compose up --build
 ```
-Access the control dashboard at `http://localhost:5173`.
+Access the control dashboard at `http://localhost:3000`.
 
 ---
 
-## 🧪 Testing Suite
-
-Run backend unit and integration test suite:
-```bash
-cd backend
-python -m pytest tests/ -v
-```
-
-Run frontend production build verification:
-```bash
-cd frontend
-npm run build
-```
-
----
-
-## 📁 Repository Structure
+## 📁 Repository Directory Structure
 
 ```
 Sandframe/
-├── backend/
-│   ├── sandframe/
-│   │   ├── analysis/       # PE/ELF parsers, Shannon entropy, YARA scanner
-│   │   ├── api/            # FastAPI routes (auth, samples, jobs, reports, stats)
-│   │   ├── attck/          # Rule-based ATT&CK mapper & YAML rules
-│   │   ├── models/         # SQLAlchemy ORM schemas
-│   │   ├── normalization/  # Canonical event schema, Sysmon & eBPF parsers
-│   │   ├── orchestrator/   # libvirt & mock VM lifecycle managers
-│   │   ├── reporting/      # Verdict scorer, JSON & PDF report renderers
-│   │   ├── config.py       # Configuration & env vars
-│   │   ├── main.py         # FastAPI application entry point
-│   │   └── worker.py       # End-to-end job execution pipeline
-│   ├── tests/              # Unit & E2E integration test suite
-│   ├── pyproject.toml
-│   └── scoring_weights.yaml # Tunable verdict score weights
-├── frontend/
-│   ├── src/
-│   │   ├── components/     # Layout, AttackMatrix, Timeline, FileUpload, etc.
-│   │   ├── pages/          # Dashboard, Submit, Jobs, Reports, ReportDetail, Heatmap
-│   │   ├── api.ts          # API client
-│   │   ├── types.ts        # TypeScript definitions
-│   │   └── index.css       # Design system & CSS tokens
-│   ├── index.html
-│   ├── package.json
-│   └── vite.config.ts
-├── docker-compose.yml
-├── prd.md                  # Product Requirements Document
-└── README.md
+├── malware-analysis-sandbox/         # Primary Application Workspace
+│   ├── client/                       # Cyber-Glass React Frontend
+│   │   ├── src/
+│   │   │   ├── assets/               # Branding assets & mascot graphics
+│   │   │   ├── components/           # CircuitBackground, Topbar, Sidebar, StatCards
+│   │   │   ├── contexts/             # ThemeContext (Light & Dark theme manager)
+│   │   │   ├── pages/                # Home (Dashboard, Submit, Jobs, Reports, Heatmap), Login
+│   │   │   ├── index.css             # Glassmorphic tokens & design system
+│   │   │   └── App.tsx               # Application routes & Wouter router
+│   │   ├── index.html                # HTML entry & font preloads (Ranade, Space Grotesk)
+│   │   └── vite.config.ts            # Vite bundler configuration
+│   ├── server/                       # FastAPI Backend & Detonation Pipeline
+│   │   ├── analysis/                 # PE/ELF parsers & Shannon entropy engine
+│   │   ├── attck/                    # ATT&CK rule evaluator & YAML rules
+│   │   ├── normalization/            # Sysmon & eBPF canonical event parsers
+│   │   ├── orchestrator/             # libvirt VM manager & MockOrchestrator
+│   │   ├── reporting/                # Weighted verdict scorer & PDF exporter
+│   │   └── main.ts                   # Server entry point
+│   └── package.json                  # Scripts & dependencies
+├── docker-compose.yml                # Docker stack composition
+└── README.md                         # Documentation
 ```
 
 ---
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for details.
