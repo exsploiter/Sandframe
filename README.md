@@ -52,8 +52,8 @@ Upon submitting valid credentials, the system redirects directly to the `/dashbo
          ┌─────────────────────────────┼─────────────────────────────┐
          │                             │                             │
 ┌────────▼────────┐           ┌────────▼────────┐           ┌────────▼────────┐
-│ Static Analysis │           │ Job Queue Manager│           │ Report Scorer   │
-│ Engine (YARA,   │           │ (Async Redis Worker)         │ & ATT&CK Mapper │
+│ Static Analysis │           │ Job Queue Manager│           │ Report Scorer  │
+│ Engine (YARA,   │           │ (Async Redis Worker)         │ & ATT&CK Mapper│
 │ PE/ELF Entropy) │           └────────┬────────┘           └────────┬────────┘
 └─────────────────┘                    │                             │
                                ┌───────▼───────┐                     │
