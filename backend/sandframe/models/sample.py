@@ -15,6 +15,7 @@ class Sample(Base):
     sha256 = Column(String(64), primary_key=True)
     md5 = Column(String(32), nullable=False, index=True)
     sha1 = Column(String(40), nullable=False)
+    ssdeep = Column(String(128), nullable=True)
     original_filename = Column(String(512), nullable=True)
     file_type = Column(String(64), nullable=False, default="unknown")
     size_bytes = Column(Integer, nullable=False)

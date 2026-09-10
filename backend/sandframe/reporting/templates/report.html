@@ -37,7 +37,7 @@
 <div class="container">
   <div class="header">
     <div>
-      <h1>🛡️ Sandframe Analysis Report</h1>
+      <h1 style="text-transform: uppercase; font-weight: 800; letter-spacing: -0.5px;">SANDFRAME MALWARE ANALYSIS REPORT</h1>
       <p style="color: var(--dim);">Report ID: {{ report.report_id }}</p>
     </div>
     <div style="text-align: right;">
@@ -61,7 +61,7 @@
   <h2>Static Analysis</h2>
   <div class="card">
     <div class="meta-grid">
-      <div class="meta-item"><div class="meta-label">Entropy</div><div class="meta-value">{{ report.static_analysis.entropy }} {% if report.static_analysis.packed_suspected %}⚠️ Likely Packed{% endif %}</div></div>
+      <div class="meta-item"><div class="meta-label">Entropy</div><div class="meta-value">{{ report.static_analysis.entropy }} {% if report.static_analysis.packed_suspected %}<span class="technique-badge conf-high">[LIKELY PACKED]</span>{% endif %}</div></div>
       <div class="meta-item"><div class="meta-label">YARA Matches</div><div class="meta-value">{{ report.static_analysis.yara_matches | length }} rule(s)</div></div>
     </div>
     {% if report.static_analysis.yara_matches %}

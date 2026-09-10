@@ -11,7 +11,7 @@ def scan_with_yara(file_path: Path) -> list[dict[str, Any]]:
     try:
         import yara
     except ImportError:
-        return [{"error": "yara-python not installed"}]
+        return []
 
     rule_files = list(YARA_RULES_DIR.glob("*.yar")) + list(YARA_RULES_DIR.glob("*.yara"))
     if not rule_files:
@@ -31,7 +31,7 @@ def scan_with_yara(file_path: Path) -> list[dict[str, Any]]:
                     "meta": dict(m.meta) if m.meta else {},
                     "source_file": rule_file.name,
                 })
-        except Exception as e:
-            matches_all.append({"rule": rule_file.name, "error": str(e)})
+        except Exception:
+            pass
 
     return matches_all

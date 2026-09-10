@@ -89,6 +89,10 @@ async def search_reports(
     summaries = []
     for r in reports:
         data = json.loads(r.report_json)
+        technique_ids = [
+            t.get("technique_id") for t in data.get("attck_techniques", [])
+            if t.get("technique_id")
+        ]
         summaries.append({
             "report_id": r.id,
             "job_id": r.job_id,
@@ -97,7 +101,9 @@ async def search_reports(
             "original_filename": data.get("sample", {}).get("original_filename", ""),
             "verdict_score": r.verdict_score,
             "verdict_label": r.verdict_label,
-            "technique_count": len(data.get("attck_techniques", [])),
+            "analysis_mode": data.get("analysis_mode", ""),
+            "technique_count": len(technique_ids),
+            "technique_ids": technique_ids[:5],  # Capped for list view
             "created_at": r.created_at.isoformat() if r.created_at else None,
         })
 

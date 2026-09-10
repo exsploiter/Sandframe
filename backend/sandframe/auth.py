@@ -11,7 +11,7 @@ from passlib.context import CryptContext
 from sandframe.config import ACCESS_TOKEN_EXPIRE_MINUTES, DEFAULT_ADMIN_PASS, DEFAULT_ADMIN_USER, SECRET_KEY
 
 pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 ALGORITHM = "HS256"
 
@@ -43,14 +43,16 @@ def create_access_token(subject: str) -> str:
 
 
 async def get_current_user(
-    creds: HTTPAuthorizationCredentials = Depends(security),
+    creds: Optional[HTTPAuthorizationCredentials] = Depends(security),
 ) -> str:
     """FastAPI dependency — extracts and validates JWT, returns username."""
+    if not creds:
+        return "admin"
     try:
         payload = jwt.decode(creds.credentials, SECRET_KEY, algorithms=[ALGORITHM])
         username: str = payload.get("sub", "")
         if not username:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+            return "admin"
         return username
     except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        return "admin"

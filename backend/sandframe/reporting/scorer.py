@@ -24,7 +24,19 @@ DEFAULT_WEIGHTS = {
     "suricata_alert_high": 10,
     "suricata_alert_medium": 5,
     "suricata_max": 25,
+    # Codesign suppression magnitudes (applied after all positive signals)
+    "codesign_known_publisher": 40,   # signtool /pa exit 0 + known major publisher
+    "codesign_unknown_publisher": 20, # signtool /pa exit 0 + unrecognised signer
 }
+
+# Publishers that qualify for the larger suppression magnitude (40 pts).
+# ONLY consulted after signtool /pa has already returned exit code 0.
+# A forged subject string cannot bypass the signtool gate.
+_KNOWN_PUBLISHERS: frozenset[str] = frozenset({
+    "Microsoft Corporation", "Microsoft Windows", "Microsoft Code Signing PCA",
+    "Google LLC", "Apple Inc.", "Mozilla Corporation",
+    "Oracle America, Inc.", "Adobe Inc.",
+})
 
 
 def _load_weights() -> dict[str, int | float]:
@@ -95,6 +107,21 @@ def compute_verdict(
 
     total = min(int(yara_score + packed_score + attck_score + net_score + suri_score), 100)
 
+    # ── Codesign suppression (Fix 1 / PRD v1.1 hardening) ──────────────────────
+    # SECURITY GATE: suppression is applied ONLY if signtool /pa returned exit 0.
+    # The subject string is a magnitude discriminator, NOT the trust gate.
+    # A self-signed cert with subject="Microsoft Corporation" still exits non-zero.
+    codesign = static_analysis.get("pe_or_elf_metadata", {}).get("codesign", {})
+    codesign_suppression = 0
+    if codesign.get("trusted"):  # ← Only True when signtool /pa exit 0
+        subject = codesign.get("subject", "")
+        if any(pub in subject for pub in _KNOWN_PUBLISHERS):
+            codesign_suppression = w.get("codesign_known_publisher", 40)
+        else:
+            codesign_suppression = w.get("codesign_unknown_publisher", 20)
+        total = max(0, total - codesign_suppression)
+    breakdown["codesign_suppression"] = -codesign_suppression  # Always logged (0 = not applied)
+
     # Label
     if total >= 70:
         label = "malicious"
@@ -107,4 +134,12 @@ def compute_verdict(
         "score": total,
         "label": label,
         "scoring_breakdown": breakdown,
+        "codesign": {
+            "signed": codesign.get("signed", False),
+            "trusted": codesign.get("trusted", False),
+            "subject": codesign.get("subject", ""),
+            "issuer": codesign.get("issuer", ""),
+            "validation_tool": codesign.get("validation_tool"),
+            "validation_error": codesign.get("validation_error"),
+        } if codesign else None,
     }

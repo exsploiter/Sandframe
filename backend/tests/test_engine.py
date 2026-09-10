@@ -59,3 +59,48 @@ def test_verdict_scoring():
 
     assert verdict["score"] >= 70
     assert verdict["label"] == "malicious"
+
+
+def test_text_file_is_not_detonatable_and_benign():
+    from sandframe.analysis.file_type import detect_file_type, is_detonatable
+    from sandframe.reporting.scorer import compute_verdict
+
+    # Sample markdown file with security terminology and code blocks
+    content = b"# Walkthrough\nDiscussing powershell -enc and mimikatz.exe in documentation.\n"
+    with tempfile.NamedTemporaryFile(suffix=".md", delete=False) as tmp:
+        tmp.write(content)
+        tmp_path = Path(tmp.name)
+
+    try:
+        ftype, os_hint = detect_file_type(tmp_path)
+        assert ftype == "text"
+        assert not is_detonatable(ftype, tmp_path)
+
+        verdict = compute_verdict(
+            static_analysis={"file_type": ftype, "yara_matches": [], "packed_suspected": False},
+            attck_techniques=[],
+            network_iocs={"domains": [], "ips": []},
+            suricata_alerts=[],
+        )
+        assert verdict["score"] == 0
+        assert verdict["label"] == "benign"
+    finally:
+        tmp_path.unlink()
+
+
+def test_ssdeep_computation():
+    content = b"This is a sample document used to verify SSDEEP CTPH piecewise fuzzy hashing.\n" * 20
+    with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as tmp:
+        tmp.write(content)
+        tmp_path = Path(tmp.name)
+
+    try:
+        hashes = compute_hashes(tmp_path)
+        assert "ssdeep" in hashes
+        assert hashes["ssdeep"] is not None
+        parts = hashes["ssdeep"].split(":")
+        assert len(parts) == 3
+        assert parts[0].isdigit()
+    finally:
+        tmp_path.unlink()
+

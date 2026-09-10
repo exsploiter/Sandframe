@@ -39,12 +39,14 @@ from sandframe.api.samples import router as samples_router
 from sandframe.api.jobs import router as jobs_router
 from sandframe.api.reports import router as reports_router
 from sandframe.api.stats import router as stats_router
+from sandframe.api.settings import router as settings_router
 
 app.include_router(auth_router)
 app.include_router(samples_router)
 app.include_router(jobs_router)
 app.include_router(reports_router)
 app.include_router(stats_router)
+app.include_router(settings_router)
 
 
 @app.get("/")

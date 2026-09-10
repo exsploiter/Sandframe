@@ -62,6 +62,7 @@ async def upload_sample(
         sha256=sha256,
         md5=static_result["hashes"]["md5"],
         sha1=static_result["hashes"]["sha1"],
+        ssdeep=static_result["hashes"].get("ssdeep"),
         original_filename=file.filename or "unknown",
         file_type=static_result["file_type"],
         size_bytes=len(contents),

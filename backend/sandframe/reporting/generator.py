@@ -24,6 +24,7 @@ def generate_report(
     started_at: str,
     completed_at: str,
     artifact_refs: dict[str, Any] | None = None,
+    analysis_mode: str = "In-Guest Orchestrated Detonation (FastAPI Daemon)",
 ) -> dict[str, Any]:
     """Assemble the full canonical JSON report per §6.2."""
 
@@ -52,10 +53,12 @@ def generate_report(
 
     report = {
         "report_id": str(uuid.uuid4()),
+        "analysis_mode": analysis_mode,
         "sample": {
             "sha256": sample_meta.get("sha256", ""),
             "md5": sample_meta.get("md5", ""),
             "sha1": sample_meta.get("sha1", ""),
+            "ssdeep": sample_meta.get("ssdeep", ""),
             "file_type": sample_meta.get("file_type", "unknown"),
             "size_bytes": sample_meta.get("size_bytes", 0),
             "original_filename": sample_meta.get("original_filename", ""),

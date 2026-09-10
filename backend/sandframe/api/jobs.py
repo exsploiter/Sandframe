@@ -11,6 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from sandframe.auth import get_current_user
 from sandframe.config import DEFAULT_EXECUTION_SECONDS
@@ -139,7 +140,10 @@ async def get_job(
     user: str = Depends(get_current_user),
 ):
     """Poll job status."""
-    job = await db.get(Job, job_id)
+    # Use selectinload to eagerly fetch report (avoids MissingGreenlet on lazy load)
+    query = select(Job).where(Job.id == job_id).options(selectinload(Job.report))
+    result_rows = await db.execute(query)
+    job = result_rows.scalar_one_or_none()
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
