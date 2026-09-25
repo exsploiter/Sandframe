@@ -54,27 +54,31 @@ def detect_file_type(file_path: Path) -> tuple[str, str]:
     return ("unknown", "linux")
 
 
-def is_detonatable(file_type: str, file_path: Optional[Path] = None, static_meta: Optional[dict] = None) -> bool:
+def is_detonatable(
+    file_type: str,
+    file_path: Optional[Path] = None,
+    static_meta: Optional[dict] = None,
+    original_filename: Optional[str] = None,
+) -> bool:
     """Return True only if file is an executable or detonatable payload.
-    Plain text, markdown, static documents without macros, and media files are NOT detonatable.
+    Plain text, markdown, static documents without macros, encrypted archives, and media files are NOT detonatable.
     """
-    if file_path:
+    ext = ""
+    if original_filename:
+        ext = Path(original_filename).suffix.lower().lstrip(".")
+    elif file_path:
         ext = file_path.suffix.lower().lstrip(".")
-        non_exec_extensions = {
-            "md", "txt", "json", "csv", "log", "yaml", "yml", "xml", "rst",
-            "html", "css", "ini", "conf", "sql", "png", "jpg", "jpeg", "gif",
-            "mp3", "mp4", "wav", "svg", "ico"
-        }
-        if ext in non_exec_extensions:
-            # Only detonatable if magic bytes reveal an executable masquerading as text/media
-            if file_type.startswith("pe") or file_type == "elf":
-                return True
-            return False
 
-        if ext in {"exe", "dll", "sys", "scr", "com", "elf"}:
+    non_exec_extensions = {
+        "md", "txt", "json", "csv", "log", "yaml", "yml", "xml", "rst",
+        "html", "css", "ini", "conf", "sql", "png", "jpg", "jpeg", "gif",
+        "mp3", "mp4", "wav", "svg", "ico", "pdf", "docx", "xlsx", "pptx"
+    }
+    if ext in non_exec_extensions:
+        # Only detonatable if magic bytes reveal an executable masquerading as text/media/doc
+        if file_type.startswith("pe") or file_type == "elf":
             return True
-        if ext in {"ps1", "bat", "cmd", "vbs", "js", "sh", "bash"}:
-            return True
+        return False
 
     if file_type.startswith("pe") or file_type == "elf":
         return True
@@ -83,27 +87,49 @@ def is_detonatable(file_type: str, file_path: Optional[Path] = None, static_meta
         return True
 
     if file_type == "zip_archive":
-        # Only detonatable if archive contains nested executables
+        # Password-protected / encrypted archives cannot be extracted or detonated
+        if static_meta and (static_meta.get("is_encrypted") or static_meta.get("is_password_protected")):
+            return False
+        # Only detonatable if archive contains extractable nested executables
         if static_meta and static_meta.get("nested_executables"):
             return True
         return False
 
+    if ext in {"exe", "dll", "sys", "scr", "com", "elf"}:
+        return True
+    if ext in {"ps1", "bat", "cmd", "vbs", "js", "sh", "bash"}:
+        return True
+
     return False
 
 
-def detect_extension_spoofing(file_path: Path, detected_type: str) -> tuple[bool, str]:
+def detect_extension_spoofing(
+    file_path: Path | str,
+    detected_type: str,
+    original_filename: Optional[str] = None,
+) -> tuple[bool, str]:
     """Detect extension spoofing / type mismatch (PRD v1.1 VR-10 / FR-9)."""
-    ext = file_path.suffix.lower().lstrip(".")
+    if original_filename:
+        ext = Path(original_filename).suffix.lower().lstrip(".")
+    else:
+        ext = Path(file_path).suffix.lower().lstrip(".")
     is_spoofed = False
     spoof_detail = ""
 
     exec_exts = {"exe", "dll", "scr", "com", "sys"}
-    if ext in exec_exts and not detected_type.startswith("pe") and detected_type != "elf":
+    is_detected_exec = detected_type.startswith("pe") or detected_type == "elf"
+    
+    benign_exts = {
+        "txt", "jpg", "jpeg", "png", "gif", "mp3", "mp4", "pdf",
+        "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "log", "md"
+    }
+
+    if ext in exec_exts and not is_detected_exec:
         is_spoofed = True
         spoof_detail = f"EXTENSION SPOOFING: Declared .{ext} but magic bytes indicate {detected_type}"
-    elif ext in {"txt", "jpg", "jpeg", "png", "gif", "mp3", "pdf"} and detected_type.startswith("pe"):
+    elif ext in benign_exts and is_detected_exec:
         is_spoofed = True
-        spoof_detail = f"CRITICAL MASQUERADING: PE executable concealed under benign .{ext} extension"
+        spoof_detail = f"CRITICAL MASQUERADING: {detected_type.upper()} executable concealed under benign .{ext} extension"
 
     return (is_spoofed, spoof_detail)
 

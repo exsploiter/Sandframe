@@ -25,6 +25,7 @@ router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
 class JobCreate(BaseModel):
     sample_sha256: str
+    original_filename: str | None = None
     guest_os: str | None = None  # Auto-detect if None
     execution_seconds: int = DEFAULT_EXECUTION_SECONDS
 
@@ -120,9 +121,10 @@ async def create_job(
     await db.refresh(job)
 
     # Launch background pipeline
+    orig_filename = req.original_filename or sample.original_filename or ""
     background_tasks.add_task(
         _run_job, job.id, req.sample_sha256, guest_os, req.execution_seconds,
-        sample.original_filename or "",
+        orig_filename,
     )
 
     return {
@@ -174,7 +176,12 @@ async def list_jobs(
     user: str = Depends(get_current_user),
 ):
     """List recent jobs, optionally filtered by status."""
-    query = select(Job).order_by(Job.created_at.desc()).limit(limit)
+    query = (
+        select(Job)
+        .options(selectinload(Job.sample), selectinload(Job.report))
+        .order_by(Job.created_at.desc())
+        .limit(limit)
+    )
     if status_filter:
         query = query.where(Job.status == status_filter)
     result = await db.execute(query)
@@ -184,9 +191,14 @@ async def list_jobs(
         {
             "job_id": j.id,
             "sample_sha256": j.sample_sha256,
+            "original_filename": j.sample.original_filename if j.sample else None,
             "guest_os": j.guest_os,
             "status": j.status,
+            "execution_seconds": j.execution_seconds,
+            "failure_reason": j.failure_reason,
+            "report_id": j.report.id if j.report else None,
             "created_at": j.created_at.isoformat() if j.created_at else None,
+            "started_at": j.started_at.isoformat() if j.started_at else None,
             "completed_at": j.completed_at.isoformat() if j.completed_at else None,
         }
         for j in jobs

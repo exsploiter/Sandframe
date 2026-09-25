@@ -6,6 +6,7 @@ import math
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,11 @@ def compute_ssdeep(data: bytes) -> str:
     try:
         import ssdeep
         return ssdeep.hash(data)
+    except Exception:
+        pass
+    try:
+        import ppdeep
+        return ppdeep.hash(data)
     except Exception:
         pass
 
@@ -164,11 +170,9 @@ def verify_authenticode(file_path: Path) -> dict:
     try:
         import pefile
         pe = pefile.PE(str(file_path), fast_load=True)
-        pe.parse_data_directories(
-            directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]]
-        )
-        has_sig_table = hasattr(pe, "DIRECTORY_ENTRY_SECURITY") and \
-                        len(pe.DIRECTORY_ENTRY_SECURITY) > 0
+        sec_dir_idx = pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]
+        sec_dir = pe.OPTIONAL_HEADER.DATA_DIRECTORY[sec_dir_idx]
+        has_sig_table = sec_dir.Size > 0 and sec_dir.VirtualAddress > 0
         pe.close()
         if not has_sig_table:
             result["validation_error"] = "No Authenticode WIN_CERTIFICATE table present"
@@ -180,63 +184,91 @@ def verify_authenticode(file_path: Path) -> dict:
 
     # ── Step 2: Cryptographic chain validation ──────────────────────────────
     # THIS IS THE ONLY PATH TO trusted=True.
-    # signtool /pa verifies against the system's trusted root CA store.
+    # Try signtool /pa first; fallback to PowerShell Get-AuthenticodeSignature on Windows.
     signtool_path = shutil.which("signtool") or _find_signtool_in_sdk()
-    if not signtool_path:
-        result["validation_error"] = (
-            "signtool.exe not found — chain validation skipped; trusted remains False"
-        )
-        return result  # signed=True, trusted stays False
-
-    try:
-        proc = subprocess.run(
-            [signtool_path, "verify", "/pa", "/q", str(file_path)],
-            capture_output=True,
-            text=True,
-            timeout=15,            # Hard timeout — never stall the pipeline
-            creationflags=0x08000000,  # CREATE_NO_WINDOW — Windows only, silently
-                                       # ignored on Linux/macOS (flag value = 0)
-        )
-        result["validation_tool"] = f"signtool verify /pa (exit={proc.returncode})"
-        if proc.returncode == 0:
-            result["trusted"] = True   # ← The ONLY assignment of trusted=True
-        else:
-            result["validation_error"] = (
-                proc.stderr.strip() or proc.stdout.strip()
-                or f"signtool exited {proc.returncode} (chain invalid or cert expired)"
+    if signtool_path:
+        try:
+            proc = subprocess.run(
+                [signtool_path, "verify", "/pa", "/q", str(file_path)],
+                capture_output=True,
+                text=True,
+                timeout=15,            # Hard timeout — never stall the pipeline
+                creationflags=0x08000000,  # CREATE_NO_WINDOW
             )
-    except subprocess.TimeoutExpired:
-        result["validation_error"] = "signtool timed out after 15s"
-    except OSError as exc:
-        result["validation_error"] = f"signtool execution failed: {exc}"
+            result["validation_tool"] = f"signtool verify /pa (exit={proc.returncode})"
+            if proc.returncode == 0:
+                result["trusted"] = True
+            else:
+                result["validation_error"] = (
+                    proc.stderr.strip() or proc.stdout.strip()
+                    or f"signtool exited {proc.returncode} (chain invalid or cert expired)"
+                )
+        except subprocess.TimeoutExpired:
+            result["validation_error"] = "signtool timed out after 15s"
+        except OSError as exc:
+            result["validation_error"] = f"signtool execution failed: {exc}"
+    elif sys.platform == "win32":
+        # Fallback to PowerShell Get-AuthenticodeSignature on Windows
+        try:
+            ps_cmd = [
+                "powershell", "-NoProfile", "-NonInteractive", "-Command",
+                f"$sig = Get-AuthenticodeSignature '{file_path}'; "
+                "[PSCustomObject]@{ Status = $sig.Status.ToString(); "
+                "Subject = $sig.SignerCertificate.Subject; "
+                "Issuer = $sig.SignerCertificate.Issuer } | ConvertTo-Json"
+            ]
+            proc = subprocess.run(
+                ps_cmd,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                creationflags=0x08000000,
+            )
+            result["validation_tool"] = f"PowerShell Get-AuthenticodeSignature (exit={proc.returncode})"
+            if proc.returncode == 0 and proc.stdout.strip():
+                try:
+                    data = json.loads(proc.stdout.strip())
+                    status = data.get("Status", "")
+                    if status == "Valid":
+                        result["trusted"] = True
+                        if data.get("Subject"):
+                            result["subject"] = _cn_from_rfc4514(data.get("Subject", ""))
+                        if data.get("Issuer"):
+                            result["issuer"] = _cn_from_rfc4514(data.get("Issuer", ""))
+                    else:
+                        result["validation_error"] = f"Authenticode signature status: {status}"
+                except json.JSONDecodeError:
+                    result["validation_error"] = "PowerShell output parse failed"
+            else:
+                result["validation_error"] = proc.stderr.strip() or f"PowerShell exited {proc.returncode}"
+        except Exception as exc:
+            result["validation_error"] = f"PowerShell Authenticode check failed: {exc}"
+    else:
+        result["validation_error"] = "signtool.exe not found and non-Windows host — chain validation skipped; trusted remains False"
 
-    # ── Step 3: Extract subject/issuer for DISPLAY ONLY ──────────────────────
-    # Analysts want to see who (claims to have) signed it — even for untrusted certs.
-    # These strings have ZERO effect on the trust decision.
-    try:
-        import pefile
-        pe = pefile.PE(str(file_path), fast_load=True)
-        pe.parse_data_directories(
-            directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]]
-        )
-        for sec in getattr(pe, "DIRECTORY_ENTRY_SECURITY", []):
-            try:
-                cert_data = bytes(sec.Certificate.Data)
-                from cryptography.hazmat.primitives.serialization import pkcs7
-                certs = pkcs7.load_der_pkcs7_certificates(cert_data)
-                if certs:
-                    result["subject"] = _cn_from_rfc4514(
-                        certs[0].subject.rfc4514_string()
-                    )
-                    result["issuer"] = _cn_from_rfc4514(
-                        certs[0].issuer.rfc4514_string()
-                    )
-                break  # Only need the first (leaf) cert for display
-            except Exception:
-                pass   # cryptography lib not installed or parse failed — display blank
-        pe.close()
-    except Exception:
-        pass  # Display fields stay empty — safe to ignore
+    # ── Step 3: Extract subject/issuer for DISPLAY ONLY (if not already set) ───
+    if not result.get("subject"):
+        try:
+            import pefile
+            pe = pefile.PE(str(file_path))
+            for sec in getattr(pe, "DIRECTORY_ENTRY_SECURITY", []):
+                try:
+                    cert_data = bytes(sec.Certificate.Data)
+                    from cryptography.hazmat.primitives.serialization import pkcs7
+                    certs = pkcs7.load_der_pkcs7_certificates(cert_data)
+                    if certs:
+                        result["subject"] = _cn_from_rfc4514(
+                            certs[0].subject.rfc4514_string()
+                        )
+                        result["issuer"] = _cn_from_rfc4514(
+                            certs[0].issuer.rfc4514_string()
+                        )
+                    break  # Only need the first (leaf) cert for display
+                except Exception:
+                    pass   # cryptography lib not installed or parse failed — display blank
+            pe.close()
+        except Exception:
+            pass  # Display fields stay empty — safe to ignore
 
     return result
 
@@ -350,11 +382,13 @@ def analyze_elf(file_path: Path) -> dict[str, Any]:
 
 # ── Full Static Analysis ──────────────────────────────────────────────
 
-def run_static_analysis(file_path: Path) -> dict[str, Any]:
+def run_static_analysis(file_path: Path, original_filename: str | None = None) -> dict[str, Any]:
     """Run complete static analysis on a file. Returns JSON-serializable dict."""
     hashes = compute_hashes(file_path)
     file_type, suggested_os = detect_file_type(file_path)
-    is_spoofed, spoof_detail = detect_extension_spoofing(file_path, file_type)
+    is_spoofed, spoof_detail = detect_extension_spoofing(
+        file_path, file_type, original_filename=original_filename
+    )
     ent = file_entropy(file_path)
     
     # High entropy is normal for archives; only flag packing for binaries/scripts
@@ -380,6 +414,44 @@ def run_static_analysis(file_path: Path) -> dict[str, Any]:
         except Exception:
             pass
 
+    # Extract genuine printable strings (ASCII and UTF-16LE)
+    extracted_urls: list[str] = []
+    extracted_ips: list[str] = []
+    extracted_domains: list[str] = []
+    try:
+        import re
+        raw_data = file_path.read_bytes()
+        # ASCII strings
+        ascii_strings = re.findall(b"[ -~]{4,}", raw_data)
+        # Unicode strings
+        unicode_strings = re.findall(b"(?:[ -~]\x00){4,}", raw_data)
+        all_text = " ".join([s.decode("latin-1", errors="ignore") for s in ascii_strings] +
+                            [s.decode("utf-16le", errors="ignore") for s in unicode_strings])
+
+        # Find URLs
+        url_matches = re.findall(r"https?://[a-zA-Z0-9.-]+(?::\d+)?(?:/[^\s\"'<>]*)?", all_text, re.IGNORECASE)
+        extracted_urls = list(sorted(set(url_matches)))[:20]
+
+        # Find IPv4 addresses
+        ip_matches = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", all_text)
+        valid_ips = []
+        for ip in ip_matches:
+            parts = ip.split(".")
+            if len(parts) == 4 and all(0 <= int(p) <= 255 for p in parts):
+                if ip not in {"0.0.0.0", "127.0.0.1", "255.255.255.255"}:
+                    valid_ips.append(ip)
+        extracted_ips = list(sorted(set(valid_ips)))[:20]
+
+        for u in extracted_urls:
+            from urllib.parse import urlparse
+            parsed = urlparse(u)
+            if parsed.netloc:
+                domain = parsed.netloc.split(":")[0]
+                if domain and domain not in extracted_domains and not re.match(r"^\d{1,3}\.", domain):
+                    extracted_domains.append(domain)
+    except Exception:
+        pass
+
     result: dict[str, Any] = {
         "hashes": hashes,
         "file_type": file_type,
@@ -391,6 +463,11 @@ def run_static_analysis(file_path: Path) -> dict[str, Any]:
         "spoof_detail": spoof_detail,
         "archive_contents": archive_contents,
         "nested_executables": nested_executables,
+        "extracted_strings": {
+            "urls": extracted_urls,
+            "ips": extracted_ips,
+            "domains": extracted_domains,
+        },
         "pe_or_elf_metadata": {},
         "yara_matches": [],
     }

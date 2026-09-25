@@ -20,23 +20,35 @@ class AttckEngine:
         self.rules = load_rules()
 
     def evaluate(self, events: list[NormalizedEvent]) -> list[dict[str, Any]]:
-        """Run all rules against the event stream. Returns list of technique matches."""
-        matches: list[dict[str, Any]] = []
-        seen: set[str] = set()  # dedupe technique_id per unique triggering event set
+        """Run all rules against the event stream. Returns deduplicated list of technique matches."""
+        tech_map: dict[str, dict[str, Any]] = {}
+        conf_rank = {"low": 1, "medium": 2, "high": 3}
 
         for rule in self.rules:
             triggering_ids = self._match_rule(rule, events)
             if triggering_ids:
-                key = f"{rule.technique_id}:{','.join(sorted(triggering_ids))}"
-                if key not in seen:
-                    seen.add(key)
-                    matches.append({
-                        "technique_id": rule.technique_id,
+                tid = rule.technique_id
+                if tid not in tech_map:
+                    tech_map[tid] = {
+                        "technique_id": tid,
                         "name": rule.technique_name,
                         "confidence": rule.confidence,
                         "description": rule.description,
-                        "triggering_event_ids": list(triggering_ids),
-                    })
+                        "triggering_event_ids": set(triggering_ids),
+                    }
+                else:
+                    existing = tech_map[tid]
+                    existing["triggering_event_ids"].update(triggering_ids)
+                    if conf_rank.get(rule.confidence, 1) > conf_rank.get(existing["confidence"], 1):
+                        existing["confidence"] = rule.confidence
+                        existing["name"] = rule.technique_name
+                        existing["description"] = rule.description
+
+        matches = []
+        for tech in tech_map.values():
+            tech_copy = tech.copy()
+            tech_copy["triggering_event_ids"] = list(sorted(tech_copy["triggering_event_ids"]))
+            matches.append(tech_copy)
 
         return matches
 

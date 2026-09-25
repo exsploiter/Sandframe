@@ -44,6 +44,17 @@ async def upload_sample(
     # Check existing (FR-1.3)
     existing = await db.get(Sample, sha256)
     if existing:
+        if file.filename and file.filename != existing.original_filename:
+            existing.original_filename = file.filename
+            static_result = run_static_analysis(sample_path, original_filename=file.filename)
+            existing.static_analysis_json = json.dumps(static_result)
+            await db.commit()
+            return {
+                "sha256": sha256,
+                "status": "updated",
+                "message": f"Sample filename updated to {file.filename}",
+                "static_analysis": static_result,
+            }
         return {
             "sha256": sha256,
             "status": "exists",
@@ -55,7 +66,7 @@ async def upload_sample(
     sample_path.write_bytes(contents)
 
     # Run static analysis (FR-2.1–2.5)
-    static_result = run_static_analysis(sample_path)
+    static_result = run_static_analysis(sample_path, original_filename=file.filename)
 
     # Store in DB
     sample = Sample(

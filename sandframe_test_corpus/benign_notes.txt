@@ -1,0 +1,3 @@
+Quarterly infrastructure notes.
+Nothing interesting here. Just a plain text file for baseline testing.
+Used to confirm Static Analysis Only routing and a 0/100 benign score.

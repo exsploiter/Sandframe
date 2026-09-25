@@ -11,6 +11,82 @@ from sandframe.normalization.schema import NormalizedEvent
 from sandframe.reporting.scorer import compute_verdict
 
 
+def _derive_static_capabilities(
+    static_analysis: dict[str, Any],
+) -> list[dict[str, str]]:
+    """Derive static capability indicators strictly from real static analysis."""
+    capabilities: list[dict[str, str]] = []
+
+    pe_meta = static_analysis.get("pe_or_elf_metadata", {})
+    imports = pe_meta.get("imports", {}) if isinstance(pe_meta, dict) else {}
+    all_imported_funcs = set()
+    for funcs in imports.values():
+        if isinstance(funcs, list):
+            for f in funcs:
+                all_imported_funcs.add(str(f).lower())
+
+    extracted = static_analysis.get("extracted_strings", {})
+    domains = extracted.get("domains", [])
+    ips = extracted.get("ips", [])
+    urls = extracted.get("urls", [])
+
+    # Injection APIs
+    if any(fn in all_imported_funcs for fn in ("virtualalloc", "virtualallocex", "writeprocessmemory", "createremotethread", "ntmapviewofsection")):
+        capabilities.append({
+            "name": "Process Injection / Memory Modification APIs",
+            "namespace": "defense-evasion",
+            "technique": "T1055",
+        })
+
+    # Network APIs or extracted IOCs
+    if any(fn in all_imported_funcs for fn in ("internetopenw", "internetopena", "urldownloadtofilew", "urldownloadtofilea", "wsastartup", "socket", "connect")):
+        capabilities.append({
+            "name": "Network Socket & Payload Retrieval APIs",
+            "namespace": "c2",
+            "technique": "T1105",
+        })
+    elif domains or ips or urls:
+        capabilities.append({
+            "name": "Embedded Network Indicators / URLs",
+            "namespace": "c2",
+            "technique": "T1071.001",
+        })
+
+    # Anti-debugging / evasion APIs
+    if any(fn in all_imported_funcs for fn in ("isdebuggerpresent", "checkremotedebuggerpresent")):
+        capabilities.append({
+            "name": "Anti-Debugging & VM Detection APIs",
+            "namespace": "anti-analysis",
+            "technique": "T1497",
+        })
+
+    # High entropy / packing
+    if static_analysis.get("packed_suspected"):
+        capabilities.append({
+            "name": "High Entropy Obfuscation / Packed Sections",
+            "namespace": "anti-analysis",
+            "technique": "T1027",
+        })
+
+    # Masquerading / spoofing
+    if static_analysis.get("is_spoofed"):
+        capabilities.append({
+            "name": "File Extension / Signature Masquerading",
+            "namespace": "defense-evasion",
+            "technique": "T1036",
+        })
+
+    # Archive with nested executables
+    if static_analysis.get("nested_executables"):
+        capabilities.append({
+            "name": "Nested Executable Archive Delivery",
+            "namespace": "execution",
+            "technique": "T1204.002",
+        })
+
+    return capabilities
+
+
 def generate_report(
     job_id: str,
     sample_meta: dict[str, Any],
@@ -51,6 +127,26 @@ def generate_report(
         key=lambda x: x.get("timestamp", ""),
     )
 
+    static_capabilities = _derive_static_capabilities(static_analysis)
+
+    # Build coherent analyst notes
+    notes_parts = [
+        f"Format detected: {sample_meta.get('file_type', 'unknown')}.",
+    ]
+    if static_analysis.get("is_spoofed"):
+        notes_parts.append(f"CRITICAL WARNING: {static_analysis.get('spoof_detail')}.")
+    if static_analysis.get("packed_suspected"):
+        notes_parts.append(f"High Shannon entropy ({static_analysis.get('entropy', 0):.2f}/8.00) indicates packed or encrypted binary code.")
+    if static_analysis.get("nested_executables"):
+        notes_parts.append(f"Archive inspection uncovered nested executable payload(s): {', '.join(static_analysis.get('nested_executables', []))}.")
+    if not normalized_events:
+        notes_parts.append("Sample is non-executable static content. Dynamic VM detonation omitted.")
+    else:
+        notes_parts.append(f"Detonation generated {len(normalized_events)} telemetry events and mapped {len(attck_techniques)} MITRE ATT&CK technique(s).")
+    notes_parts.append(f"Final Verdict: {verdict['label'].upper()} ({verdict['score']}/100).")
+
+    analyst_notes = " ".join(notes_parts)
+
     report = {
         "report_id": str(uuid.uuid4()),
         "analysis_mode": analysis_mode,
@@ -75,12 +171,19 @@ def generate_report(
         "static_analysis": {
             "entropy": static_analysis.get("entropy", 0),
             "packed_suspected": static_analysis.get("packed_suspected", False),
+            "is_spoofed": static_analysis.get("is_spoofed", False),
+            "spoof_detail": static_analysis.get("spoof_detail", ""),
+            "archive_contents": static_analysis.get("archive_contents", []),
+            "nested_executables": static_analysis.get("nested_executables", []),
             "yara_matches": [
                 m.get("rule", str(m)) if isinstance(m, dict) else str(m)
                 for m in static_analysis.get("yara_matches", [])
             ],
             "pe_or_elf_metadata": static_analysis.get("pe_or_elf_metadata", {}),
+            "extracted_strings": static_analysis.get("extracted_strings", {}),
         },
+        "static_capabilities": static_capabilities,
+        "analyst_notes": analyst_notes,
         "verdict": verdict,
         "attck_techniques": attck_techniques,
         "iocs": iocs,

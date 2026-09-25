@@ -15,6 +15,7 @@ class GuestVM:
     os_type: str  # "windows" | "linux"
     status: str = "available"  # available | busy | error
     snapshot_name: str = "golden"
+    sample_path: Path | None = None
 
 
 @dataclass

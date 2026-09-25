@@ -51,10 +51,10 @@ async def run_analysis_pipeline(
 ) -> dict[str, Any]:
     """
     Full analysis pipeline:
-    1. Static analysis
-    2. Detonation (via orchestrator)
+    1. Static analysis (with original_filename for spoofing detection)
+    2. Detonation (via orchestrator) — telemetry from real file content
     3. Normalization
-    4. ATT&CK mapping
+    4. ATT&CK mapping (from both static + dynamic signals)
     5. Report generation
     """
     sample_path = SAMPLE_STORE / sample_sha256
@@ -62,10 +62,15 @@ async def run_analysis_pipeline(
 
     # ── 1. Static Analysis ─────────────────────────────────────────────
     logger.info("[%s] Running static analysis on %s", job_id, sample_sha256[:16])
-    static_result = run_static_analysis(sample_path)
+    static_result = run_static_analysis(sample_path, original_filename=original_filename)
 
     # ── 2. Gated Detonation (PRD v1.1 / VR-10 / Executability Gate) ──────
-    detonatable = is_detonatable(static_result.get("file_type", "unknown"), sample_path, static_result)
+    detonatable = is_detonatable(
+        static_result.get("file_type", "unknown"),
+        sample_path,
+        static_result,
+        original_filename=original_filename,
+    )
 
     if detonatable:
         logger.info("[%s] Starting detonation (os=%s, %ds)", job_id, guest_os, execution_seconds)
@@ -98,17 +103,35 @@ async def run_analysis_pipeline(
         attck_techniques = engine.evaluate(normalized_events)
         analysis_mode = "In-Guest Orchestrated Detonation (FastAPI Daemon)"
         logger.info("[%s] Detected %d ATT&CK techniques", job_id, len(attck_techniques))
+
+        # Merge real extracted strings into network IOCs
+        extracted = static_result.get("extracted_strings", {})
+        merged_domains = list(set(det_result.network_iocs.get("domains", []) + extracted.get("domains", [])))
+        merged_ips = list(set(det_result.network_iocs.get("ips", []) + extracted.get("ips", [])))
+        merged_urls = list(set(det_result.network_iocs.get("urls", []) + extracted.get("urls", [])))
+        network_iocs = {"domains": merged_domains, "ips": merged_ips, "urls": merged_urls}
+        suricata_alerts = det_result.suricata_alerts
     else:
         logger.info("[%s] Gated: Skipping in-guest detonation for non-executable file (%s)", job_id, static_result.get("file_type"))
-        det_result = DetonationResult(
-            success=True,
-            telemetry_events=[],
-            network_iocs={"domains": [], "ips": [], "urls": []},
-            suricata_alerts=[],
-        )
+        network_iocs = {"domains": [], "ips": [], "urls": []}
+        suricata_alerts = []
         normalized_events = []
         attck_techniques = []
         analysis_mode = "Static Analysis Only (Non-Executable File)"
+
+    # ── Inject masquerading technique if spoofed ───────────────────────
+    if static_result.get("is_spoofed"):
+        masq_technique = {
+            "technique_id": "T1036",
+            "name": "Masquerading",
+            "confidence": "high",
+            "description": static_result.get("spoof_detail", "Extension/magic-byte mismatch detected"),
+            "triggering_event_ids": ["static-spoof-detection"],
+        }
+        # Don't duplicate
+        existing_ids = {t["technique_id"] for t in attck_techniques}
+        if "T1036" not in existing_ids:
+            attck_techniques.append(masq_technique)
 
     # ── 5. Report Generation ───────────────────────────────────────────
     completed_at = datetime.utcnow().isoformat()
@@ -130,8 +153,8 @@ async def run_analysis_pipeline(
         static_analysis=static_result,
         normalized_events=normalized_events,
         attck_techniques=attck_techniques,
-        network_iocs=det_result.network_iocs,
-        suricata_alerts=det_result.suricata_alerts,
+        network_iocs=network_iocs,
+        suricata_alerts=suricata_alerts,
         guest_os=guest_os if detonatable else "none",
         execution_seconds=execution_seconds if detonatable else 0,
         started_at=started_at,
