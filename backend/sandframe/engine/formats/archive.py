@@ -31,7 +31,12 @@ def _zip(ctx: AnalysisContext, data: bytes) -> tuple[list[dict], list[tuple[str,
     listing: list[dict] = []
     members: list[tuple[str, bytes]] = []
     meta: dict[str, Any] = {}
-    zf = zipfile.ZipFile(io.BytesIO(data))
+    try:
+        import pyzipper  # reads both ZipCrypto and AES-encrypted archives
+
+        zf = pyzipper.AESZipFile(io.BytesIO(data))
+    except ImportError:
+        zf = zipfile.ZipFile(io.BytesIO(data))
     infos = zf.infolist()
     encrypted = any(i.flag_bits & 0x1 for i in infos)
     meta["encrypted"] = encrypted

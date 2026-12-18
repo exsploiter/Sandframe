@@ -24,10 +24,10 @@ SIGS = Path(os.getenv("SANDFRAME_CAPA_SIGS", ROOT / "rules" / "capa-sigs"))
 NAMESPACE_SEVERITY: list[tuple[str, int]] = [
     ("host-interaction/process/inject", 45),
     ("load-code/shellcode", 40),
-    ("load-code/pe", 20),
+    ("load-code/pe", 8),
     ("load-code/dotnet", 25),
     ("anti-analysis/anti-vm", 30),
-    ("anti-analysis/anti-debugging", 15),
+    ("anti-analysis/anti-debugging", 10),
     ("anti-analysis/anti-av", 40),
     ("anti-analysis/anti-forensic", 35),
     ("anti-analysis/obfuscation", 20),
@@ -66,13 +66,17 @@ NAMESPACE_SEVERITY: list[tuple[str, int]] = [
 ]
 
 CREDENTIAL_NAMES = ("steal", "credential", "password", "cookie", "keylog", "lsass")
+INJECTION_NAMES = ("inject", "reflective", "hollow", "shellcode", "load pe from memory", "manual map")
 
 
 def _severity(namespace: str, name: str) -> int:
     ns = namespace or ""
+    low = name.lower()
     sev = next((s for prefix, s in NAMESPACE_SEVERITY if ns.startswith(prefix)), 5)
-    if any(k in name.lower() for k in CREDENTIAL_NAMES):
+    if any(k in low for k in CREDENTIAL_NAMES):
         sev = max(sev, 40)
+    if any(k in low for k in INJECTION_NAMES):
+        sev = max(sev, 45)
     return sev
 
 

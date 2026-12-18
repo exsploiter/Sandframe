@@ -1,50 +1,47 @@
 [project]
 name = "sandframe"
-version = "1.0.0"
-description = "Self-hosted automated malware analysis sandbox"
-requires-python = ">=3.11"
+version = "2.0.0"
+description = "Malware analysis platform: static analysis, YARA, capa, emulation, threat intel and AI summaries"
+requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.110.0",
-    "uvicorn[standard]>=0.27.0",
-    "sqlalchemy>=2.0.0",
-    "aiosqlite>=0.19.0",
-    "alembic>=1.13.0",
-    "pydantic>=2.5.0",
-    "pydantic-settings>=2.1.0",
-    "python-jose[cryptography]>=3.3.0",
-    "passlib[bcrypt]>=1.7.4",
-    "python-multipart>=0.0.6",
-    "pefile>=2023.2.7",
-    "lief>=0.14.0",
-    "yara-python>=4.3.0",
-    "redis>=5.0.0",
-    "rq>=1.16.0",
-    "pyyaml>=6.0.1",
-    "jinja2>=3.1.3",
-    "weasyprint>=61.0",
-    "httpx>=0.26.0",
-    "aiofiles>=23.2.1",
-    "ppdeep>=20200100",
+    "fastapi>=0.115",
+    "pydantic>=2.8",
+    "httpx>=0.27",
+    "psycopg[binary]>=3.2",
+    "PyJWT[crypto]>=2.9",
+    "pefile>=2024.8.26",
+    "signify>=0.9",
+    "dnfile>=0.15",
+    "lief>=0.16",
+    "oletools>=0.60",
+    "olefile>=0.47",
+    "LnkParse3>=1.5",
+    "pycdlib>=1.14",
+    "py7zr>=0.22",
+    "pyzipper>=0.3.6",
+    "ppdeep>=20200505",
+    "yara-python>=4.5",
+    "flare-capa>=10.0",
+    "speakeasy-emulator>=2.0",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=8.0.0",
-    "pytest-asyncio>=0.23.0",
-    "httpx>=0.26.0",
-]
-vm = [
-    "libvirt-python>=10.0.0",
-]
+dev = ["uvicorn>=0.30", "pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+sandframe = "sandframe.cli:main"
 
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
-
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["sandframe*"]
 
+[tool.setuptools.package-data]
+sandframe = ["data/*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
