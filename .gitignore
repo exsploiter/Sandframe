@@ -28,3 +28,12 @@ dist-ssr/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Sandframe v2
+backend/rules/capa/
+backend/rules/capa-sigs/
+backend/tests/fixtures/*.exe
+backend/tests/fixtures/*.dll
+.vercel
+.env*
+!.env.example
