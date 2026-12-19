@@ -1,0 +1,9 @@
+backend/venv
+backend/data
+backend/tests/fixtures
+**/node_modules
+**/__pycache__
+malware-analysis-sandbox/dist
+frontend
+.env
+*.env.local

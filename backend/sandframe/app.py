@@ -37,6 +37,20 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 HASH_RE = re.compile(r"^(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$")
 LIST_COLUMNS = ("id, kind, status, stage, progress, message, filename, size, sha256, md5, file_type, file_family, "
                 "verdict, score, confidence, family, tags, is_public, source_url, created_at, completed_at")
+# Extra per-row facts for explorer tables (kept out of the default list to stay light).
+DETAIL_COLUMNS = (
+    ", sha1, ssdeep, imphash"
+    ", (select coalesce(array_agg(h.technique_id order by h.technique_id), '{}') from public.technique_hits h "
+    "   where h.analysis_id = analyses.id) as techniques"
+    ", coalesce(jsonb_path_query_array(report, '$.yara[*].rule'), '[]'::jsonb) as yara_rules"
+    ", (report->'stats'->>'entropy')::float as entropy"
+    ", coalesce(report->'subject'->>'double_extension', report->'subject'->>'extension_mismatch') as spoof_detail"
+    ", exists (select 1 from jsonb_array_elements(coalesce(report->'evidence', '[]'::jsonb)) e "
+    "   where e->>'category' = 'packer') as packed"
+    ", report->'verdict'->>'summary' as verdict_summary"
+    ", report->'emulation'->>'status' as emulation_status"
+    ", report->'capa'->>'status' as capa_status"
+)
 
 
 @app.exception_handler(Exception)
@@ -197,7 +211,7 @@ async def run_analysis(aid: uuid.UUID, phase: str | None = None, user: User = De
 @app.get("/api/analyses")
 async def list_analyses(user: User = Depends(auth.current_user), q: str | None = None,
                         verdict: str | None = None, kind: str | None = None, family: str | None = None,
-                        limit: int = Query(30, le=100), before: str | None = None):
+                        limit: int = Query(30, le=100), before: str | None = None, detail: bool = False):
     where = ["owner = %s"]
     args: list[Any] = [user.id]
     if verdict:
@@ -224,7 +238,8 @@ async def list_analyses(user: User = Depends(auth.current_user), q: str | None =
             where.append("(filename ilike %s or family ilike %s or %s = any(tags) or source_url ilike %s "
                          "or id in (select analysis_id from public.ioc_index where lower(value) = %s))")
             args += [f"%{q}%", f"%{q}%", ql, f"%{q}%", ql]
-    rows = await db.fetch(f"select {LIST_COLUMNS} from public.analyses where {' and '.join(where)} "
+    cols = LIST_COLUMNS + (DETAIL_COLUMNS if detail else "")
+    rows = await db.fetch(f"select {cols} from public.analyses where {' and '.join(where)} "
                           f"order by created_at desc limit %s", *args, limit)
     return {"items": rows}
 
@@ -380,8 +395,15 @@ async def stats(user: User = Depends(auth.current_user)):
                            "sum(case when verdict = 'malicious' then 1 else 0 end) malicious from public.analyses "
                            "where owner = %s and created_at > now() - interval '30 days' group by 1 order by 1",
                            user.id)
+    extra = await db.fetchone(
+        "select count(*) total, coalesce(avg(score), 0)::float avg_score, "
+        "count(*) filter (where report->'emulation'->>'status' = 'ok') emulated, "
+        "count(*) filter (where status = 'complete') completed "
+        "from public.analyses where owner = %s", user.id)
     catalog = attck_mod.catalog()["techniques"]
     return {
+        "total": extra["total"], "completed": extra["completed"], "emulated": extra["emulated"],
+        "avg_score": round(extra["avg_score"], 1),
         "verdicts": {r["k"]: r["n"] for r in counts},
         "families": families,
         "types": types,
@@ -389,6 +411,59 @@ async def stats(user: User = Depends(auth.current_user)):
         "techniques": [{**t, "name": catalog.get(t["technique_id"], {}).get("name", t["technique_id"]),
                         "tactics": catalog.get(t["technique_id"], {}).get("tactics", [])} for t in techniques],
     }
+
+
+# ── YARA retrohunt ──────────────────────────────────────────────────────────
+
+class HuntBody(BaseModel):
+    rule: str = Field(..., min_length=10, max_length=20_000)
+
+
+@app.post("/api/yara/hunt")
+async def yara_hunt(body: HuntBody, user: User = Depends(auth.current_user)):
+    """Compile a user rule and run it over what is retained per analysis.
+
+    Samples are deleted after analysis, so the corpus here is each report's extracted strings, decoded
+    emulation strings, indicators and metadata, not the original bytes. The response says so."""
+    import yara
+
+    try:
+        rules = await asyncio.to_thread(yara.compile, source=body.rule)
+    except yara.SyntaxError as e:
+        raise HTTPException(400, f"YARA syntax error: {e}")
+    except yara.Error as e:
+        raise HTTPException(400, f"YARA error: {e}")
+    rows = await db.fetch(
+        "select id, filename, source_url, sha256, verdict, score, created_at, "
+        "report->'strings'->'interesting' as strings, report->'emulation'->'decoded_strings' as decoded, "
+        "report->'iocs' as iocs, report->'subject' as subject "
+        "from public.analyses where owner = %s and status = 'complete' order by created_at desc limit 500", user.id)
+
+    def corpus(r: dict[str, Any]) -> bytes:
+        parts: list[str] = [r.get("filename") or "", r.get("source_url") or "", r.get("sha256") or ""]
+        parts += [str(x) for x in (r.get("strings") or [])]
+        parts += [str(x) for x in (r.get("decoded") or [])]
+        for v in (r.get("iocs") or {}).values():
+            for item in v if isinstance(v, list) else []:
+                parts.append(item if isinstance(item, str) else json.dumps(item))
+        parts.append(json.dumps((r.get("subject") or {}).get("hashes") or {}))
+        return "\n".join(parts).encode("utf-8", "ignore")
+
+    def run() -> list[dict[str, Any]]:
+        hits = []
+        for r in rows:
+            try:
+                m = rules.match(data=corpus(r), timeout=5)
+            except Exception:
+                continue
+            if m:
+                hits.append({k: r[k] for k in ("id", "filename", "source_url", "sha256", "verdict", "score",
+                                                "created_at")} | {"rules": [x.rule for x in m]})
+        return hits
+
+    hits = await asyncio.to_thread(run)
+    return {"scanned": len(rows), "matches": hits,
+            "corpus": "extracted strings, decoded emulation strings, indicators and hashes (samples are not retained)"}
 
 
 # ── API tokens ──────────────────────────────────────────────────────────────
