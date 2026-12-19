@@ -217,6 +217,9 @@ async def list_analyses(user: User = Depends(auth.current_user), q: str | None =
         if HASH_RE.match(ql):
             where.append("(sha256 = %s or md5 = %s or sha1 = %s or imphash = %s)")
             args += [ql, ql, ql, ql]
+        elif re.fullmatch(r"t\d{4}(\.\d{3})?", ql):
+            where.append("id in (select analysis_id from public.technique_hits where owner = %s and technique_id = %s)")
+            args += [user.id, ql.upper()]
         else:
             where.append("(filename ilike %s or family ilike %s or %s = any(tags) or source_url ilike %s "
                          "or id in (select analysis_id from public.ioc_index where lower(value) = %s))")
@@ -431,8 +434,6 @@ async def tick(request: Request):
             "select * from public.claim_task(null, null) where true")  # claim_task filters runnable tasks
         if not task:
             break
-        if task.get("started_at") and False:
-            pass
         async for _ev in worker.run_claimed(task):
             pass
         ran.append({"analysis": str(task["analysis_id"]), "phase": task["phase"]})
